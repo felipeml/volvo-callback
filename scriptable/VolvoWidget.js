@@ -3,7 +3,7 @@
 // Lock Screen: round, wide and inline layouts.
 // Needs in iCloud Drive/Scriptable: volvo_worker_url.txt, volvo_worker_key.txt
 
-const VERSION = 2; // shown after "km" on the round Lock Screen widget; bump on every change
+const VERSION = 3; // shown after "km" on the round Lock Screen widget; bump on every change
 
 const fm = FileManager.iCloud();
 const dir = fm.documentsDirectory();
@@ -128,11 +128,13 @@ function background(pct, limit, isCharging) {
 function roundGauge(pct, icon, km) {
   // The image is 100pt but iOS only shows the middle ~78pt circle,
   // so the gauge is drawn in a 76pt circle centred in it.
-  const CANVAS = 100, S = 76, o = (CANVAS - S) / 2, c = CANVAS / 2;
+  // Drawn at 3x pixels (K) by hand: respectScreenScale isn't honoured in widgets, which left it blurry.
+  const K = 3;
+  const CANVAS = 100 * K, S = 76 * K, o = (CANVAS - S) / 2, c = CANVAS / 2;
   const ctx = new DrawContext();
   ctx.size = new Size(CANVAS, CANVAS);
   ctx.opaque = false;
-  ctx.respectScreenScale = true;
+  ctx.respectScreenScale = false;
   const white = Color.white();
 
   // Own background disc (stands in for the system Lock Screen widget background).
@@ -140,9 +142,9 @@ function roundGauge(pct, icon, km) {
   ctx.fillEllipse(new Rect(o, o, S, S));
 
   // Ring on the disc's edge: faint track, then the filled part clockwise from 12 o'clock.
-  const lw = 6, R = S / 2 - lw / 2;
+  const lw = 6 * K, R = S / 2 - lw / 2;
   const arc = (from, to) => {
-    const p = new Path(), n = Math.max(2, Math.ceil((to - from) * 120));
+    const p = new Path(), n = Math.max(2, Math.ceil((to - from) * 360));
     for (let i = 0; i <= n; i++) {
       const a = -Math.PI / 2 + 2 * Math.PI * (from + (to - from) * i / n);
       const pt = new Point(c + R * Math.cos(a), c + R * Math.sin(a));
@@ -170,7 +172,7 @@ function roundGauge(pct, icon, km) {
   // Icon, centred above the range.
   ctx.setFillColor(white);
   ctx.setStrokeColor(white);
-  const ix = c, iy = o + 23, s = 0.85;
+  const ix = c, iy = o + 23 * K, s = 0.85 * K;
   const k = 0.5523;
   function shackle(x, y0, r, rightEnd) {
     const p = new Path();
@@ -204,10 +206,10 @@ function roundGauge(pct, icon, km) {
   // Range.
   ctx.setTextColor(white);
   ctx.setTextAlignedCenter();
-  ctx.setFont(Font.boldSystemFont(km != null && km >= 1000 ? 15 : 18));
-  ctx.drawTextInRect(km != null ? String(km) : "--", new Rect(o, o + 33, S, 22));
-  ctx.setFont(Font.semiboldSystemFont(9));
-  ctx.drawTextInRect("km " + VERSION, new Rect(o, o + 53, S, 12));
+  ctx.setFont(Font.boldSystemFont((km != null && km >= 1000 ? 15 : 18) * K));
+  ctx.drawTextInRect(km != null ? String(km) : "--", new Rect(o, o + 33 * K, S, 22 * K));
+  ctx.setFont(Font.semiboldSystemFont(9 * K));
+  ctx.drawTextInRect("km " + VERSION, new Rect(o, o + 53 * K, S, 12 * K));
   return ctx.getImage();
 }
 
