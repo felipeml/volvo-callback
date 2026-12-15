@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Volvo login callback</title>
+</head>
+<body>
+<p id="msg">Returning to Scriptable…</p>
+<p><a id="link" href="scriptable:///run/VolvoLogin">Open Scriptable</a></p>
+<script>
+(function () {
+  var hash = location.hash.replace(/^#/, "");
+  var search = location.search.replace(/^\?/, "");
+  var params = hash || search;
+  var target = "scriptable:///run/VolvoLogin" + (params ? "?" + params : "");
+
+  // Remove the code from the address bar and Safari history.
+  history.replaceState(null, "", location.pathname);
+
+  document.getElementById("link").href = target;
+  if (params) {
+    location.replace(target);
+  } else {
+    document.getElementById("msg").textContent = "No login response in this URL.";
+  }
+})();
+</script>
+</body>
+</html>
