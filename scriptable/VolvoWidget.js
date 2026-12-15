@@ -29,7 +29,7 @@ const battText = data.battery != null ? Math.round(data.battery) + "%" : "--%";
 // Always show km; convert if Volvo reports miles.
 const isMiles = /^mi/i.test(data.rangeUnit || "");
 const rangeText = data.range != null
-  ? Math.round(isMiles ? data.range * 1.609344 : data.range) + " km"
+  ? Math.ceil(isMiles ? data.range * 1.609344 : data.range) + " km"
   : null;
 const err = data.error || (data.errors && data.errors[0]);
 const fam = config.widgetFamily;
