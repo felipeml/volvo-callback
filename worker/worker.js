@@ -1,0 +1,157 @@
+// Volvo token holder + command proxy (Cloudflare Worker, module syntax).
+//
+// Bindings:  KV namespace TOKENS
+// Secrets:   CLIENT_ID, CLIENT_SECRET, VCC_API_KEY, VIN, APP_KEY
+// Cron:      e.g. "0 4 * * *" keeps the refresh token alive.
+//
+// Every request needs header  x-app-key: <APP_KEY>
+//   GET  /status  -> { locked, lockState, battery, ... }
+//   POST /lock    -> { command, status, message }
+//   POST /unlock  -> { command, status, message }
+//   POST /seed    body {"refresh_token": "..."}  (sent by VolvoLogin)
+
+const TOKEN_URL = "https://auth.volvocars.com/realms/volvocars/protocol/openid-connect/token";
+const CV = "https://api.volvocars.com/connected-vehicle/v2/vehicles/";
+const ENERGY = "https://api.volvocars.com/energy/v2/vehicles/";
+
+export default {
+  async fetch(req, env) {
+    if (!authorized(req, env)) return json({ error: "unauthorized" }, 401);
+    const path = new URL(req.url).pathname.replace(/\/+$/, "");
+    try {
+      switch (`${req.method} ${path}`) {
+        case "GET /status":
+          return json(await status(env));
+        case "POST /lock":
+          return json(await command(env, "lock"));
+        case "POST /unlock":
+          return json(await command(env, "unlock"));
+        case "POST /seed": {
+          const body = await req.json().catch(() => ({}));
+          if (!body.refresh_token) return json({ error: "missing refresh_token" }, 400);
+          await env.TOKENS.put("refresh_token", body.refresh_token);
+          await env.TOKENS.delete("access_token");
+          return json({ ok: true });
+        }
+        default:
+          return json({ error: "not found" }, 404);
+      }
+    } catch (e) {
+      return json({ error: e.message }, e.status || 500);
+    }
+  },
+
+  async scheduled(event, env) {
+    await refresh(env);
+  },
+};
+
+function authorized(req, env) {
+  const enc = new TextEncoder();
+  const got = enc.encode(req.headers.get("x-app-key") || "");
+  const want = enc.encode(env.APP_KEY || "");
+  if (want.length < 16 || got.length !== want.length) return false;
+  return crypto.subtle.timingSafeEqual(got, want);
+}
+
+function json(obj, status = 200) {
+  return new Response(JSON.stringify(obj), {
+    status,
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+  });
+}
+
+function fail(status, message) {
+  const e = new Error(message);
+  e.status = status;
+  return e;
+}
+
+async function accessToken(env) {
+  const cached = await env.TOKENS.get("access_token", "json");
+  if (cached && cached.exp > Date.now() + 60_000) return cached.token;
+  return refresh(env);
+}
+
+async function refresh(env) {
+  const rt = await env.TOKENS.get("refresh_token");
+  if (!rt) throw fail(401, "No refresh token. Run VolvoLogin.");
+  const res = await fetch(TOKEN_URL, {
+    method: "POST",
+    headers: {
+      Authorization: "Basic " + btoa(`${env.CLIENT_ID}:${env.CLIENT_SECRET}`),
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: rt }),
+  });
+  const t = await res.json().catch(() => ({}));
+  if (!res.ok || !t.access_token) {
+    const why = t.error_description || t.error || `HTTP ${res.status}`;
+    throw fail(401, `Token refresh failed: ${why}. Run VolvoLogin.`);
+  }
+  if (t.refresh_token) await env.TOKENS.put("refresh_token", t.refresh_token);
+  await env.TOKENS.put(
+    "access_token",
+    JSON.stringify({ token: t.access_token, exp: Date.now() + (t.expires_in || 1800) * 1000 })
+  );
+  return t.access_token;
+}
+
+// Calls the Volvo API; on a 401 with a cached token, refreshes once and retries.
+async function volvo(env, url, method = "GET", retried = false) {
+  const token = retried ? await refresh(env) : await accessToken(env);
+  const headers = { Authorization: `Bearer ${token}`, "vcc-api-key": env.VCC_API_KEY, Accept: "application/json" };
+  const init = { method, headers };
+  if (method === "POST") {
+    headers["Content-Type"] = "application/json";
+    init.body = "{}";
+  }
+  const res = await fetch(url, init);
+  if (res.status === 401 && !retried) return volvo(env, url, method, true);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = body?.error?.message || body?.message || JSON.stringify(body).slice(0, 200);
+    throw fail(502, `Volvo ${res.status}: ${msg}`);
+  }
+  return body;
+}
+
+async function status(env) {
+  const vin = encodeURIComponent(env.VIN);
+  await accessToken(env); // refresh once up front so the parallel calls share a token
+  const [doors, energy] = await Promise.allSettled([
+    volvo(env, `${CV}${vin}/doors`),
+    volvo(env, `${ENERGY}${vin}/state`),
+  ]);
+
+  const out = { locked: null, lockState: null, battery: null, errors: [] };
+
+  if (doors.status === "fulfilled") {
+    const lock = doors.value?.data?.centralLock;
+    out.lockState = lock?.value ?? null;
+    out.locked = lock?.value === "LOCKED" ? true : lock?.value === "UNLOCKED" ? false : null;
+    out.lockUpdatedAt = lock?.timestamp ?? null;
+  } else {
+    out.errors.push("doors: " + doors.reason.message);
+  }
+
+  if (energy.status === "fulfilled") {
+    out.battery = energy.value?.batteryChargeLevel?.value ?? null;
+    out.batteryUpdatedAt = energy.value?.batteryChargeLevel?.updatedAt ?? null;
+  } else {
+    // Fallback: older Connected Vehicle endpoint.
+    try {
+      const b = await volvo(env, `${CV}${vin}/battery-charge-level`);
+      out.battery = b?.data?.batteryChargeLevel?.value ?? null;
+      out.batteryUpdatedAt = b?.data?.batteryChargeLevel?.timestamp ?? null;
+    } catch (e) {
+      out.errors.push("battery: " + energy.reason.message + " / " + e.message);
+    }
+  }
+  return out;
+}
+
+async function command(env, name) {
+  const body = await volvo(env, `${CV}${encodeURIComponent(env.VIN)}/commands/${name}`, "POST");
+  return { command: name, status: body?.data?.invokeStatus ?? null, message: body?.data?.message ?? null };
+}
