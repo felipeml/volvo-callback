@@ -3,7 +3,7 @@
 // Lock Screen: round, wide and inline layouts.
 // Needs in iCloud Drive/Scriptable: volvo_worker_url.txt, volvo_worker_key.txt
 
-const VERSION = 6; // shown after "km" on the round Lock Screen widget; bump on every change
+const VERSION = 7; // shown after "km" on the round Lock Screen widget; bump on every change
 
 const fm = FileManager.iCloud();
 const dir = fm.documentsDirectory();
@@ -49,14 +49,11 @@ function subtitle() {
     }
     return "Charging";
   }
-  const ts = data.batteryUpdatedAt || data.lockUpdatedAt;
-  if (ts) {
-    // Absolute time stays correct however long iOS waits to refresh the widget.
-    const d = new Date(ts);
-    const f = new DateFormatter();
-    f.dateFormat = d.toDateString() === new Date().toDateString() ? "HH:mm" : "EEE HH:mm";
-    return "Updated " + f.string(d);
-  }
+  // When the widget fetched the data. Volvo's own timestamps seem to mark when a value
+  // last changed, so a parked car showed an old time even with fresh data.
+  const f = new DateFormatter();
+  f.dateFormat = "HH:mm";
+  return "Checked " + f.string(new Date());
   return "";
 }
 
