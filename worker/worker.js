@@ -131,7 +131,7 @@ async function status(env) {
     volvo(env, `${ENERGY}${vin}/state`),
   ]);
 
-  const out = { locked: null, lockState: null, battery: null, errors: [] };
+  const out = { locked: null, lockState: null, battery: null, range: null, rangeUnit: null, errors: [] };
 
   if (doors.status === "fulfilled") {
     const lock = doors.value?.data?.centralLock;
@@ -145,6 +145,8 @@ async function status(env) {
   if (energy.status === "fulfilled") {
     out.battery = energy.value?.batteryChargeLevel?.value ?? null;
     out.batteryUpdatedAt = energy.value?.batteryChargeLevel?.updatedAt ?? null;
+    out.range = energy.value?.electricRange?.value ?? null;
+    out.rangeUnit = energy.value?.electricRange?.unit ?? null;
   } else {
     // Fallback: older Connected Vehicle endpoint.
     try {

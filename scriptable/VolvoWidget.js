@@ -26,6 +26,9 @@ const symbolName = locked === true ? "lock.fill" : locked === false ? "lock.open
 
 const stateText = locked === true ? "Locked" : locked === false ? "Unlocked" : "Unknown";
 const battText = data.battery != null ? Math.round(data.battery) + "%" : "--%";
+const rangeText = data.range != null
+  ? Math.round(data.range) + " " + (data.rangeUnit === "miles" || data.rangeUnit === "mi" ? "mi" : "km")
+  : null;
 const err = data.error || (data.errors && data.errors[0]);
 const fam = config.widgetFamily;
 
@@ -53,12 +56,12 @@ if (fam === "accessoryCircular") {
   row.addSpacer(6);
   const st = row.addText(stateText);
   st.font = Font.semiboldSystemFont(15);
-  const b = w.addText("Battery " + battText);
+  const b = w.addText(battText + (rangeText ? " · " + rangeText : ""));
   b.font = Font.systemFont(13);
   if (err) { const e = w.addText(err); e.font = Font.systemFont(10); e.lineLimit = 1; }
 } else if (fam === "accessoryInline") {
   // Lock Screen, above the clock
-  w.addText((locked === true ? "Locked" : locked === false ? "Unlocked" : "Volvo ?") + " · " + battText);
+  w.addText((locked === true ? "Locked" : locked === false ? "Unlocked" : "Volvo ?") + " · " + battText + (rangeText ? " · " + rangeText : ""));
 } else {
   // Home Screen, small
   w.backgroundColor = new Color("#1c1c1e");
@@ -72,6 +75,11 @@ if (fam === "accessoryCircular") {
   const batt = w.addText(battText);
   batt.font = Font.boldSystemFont(28);
   batt.textColor = Color.white();
+  if (rangeText) {
+    const rg = w.addText(rangeText);
+    rg.font = Font.semiboldSystemFont(14);
+    rg.textColor = Color.lightGray();
+  }
   w.addSpacer();
   const foot = w.addText(err ? err : "Updated " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
   foot.font = Font.systemFont(10);
