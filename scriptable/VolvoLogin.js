@@ -4,7 +4,7 @@
 
 const REDIRECT = "https://felipeml.github.io/volvo-callback/";
 const AUTH = "https://auth.volvocars.com/realms/volvocars/protocol/openid-connect";
-const SCOPE = "openid conve:lock conve:unlock conve:lock_status energy:state:read";
+const SCOPE = "openid conve:lock conve:unlock conve:lock_status conve:doors_status energy:state:read";
 
 const fm = FileManager.iCloud();
 const dir = fm.documentsDirectory();
