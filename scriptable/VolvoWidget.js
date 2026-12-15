@@ -3,7 +3,7 @@
 // Lock Screen: round, wide and inline layouts.
 // Needs in iCloud Drive/Scriptable: volvo_worker_url.txt, volvo_worker_key.txt
 
-const VERSION = 5; // shown after "km" on the round Lock Screen widget; bump on every change
+const VERSION = 6; // shown after "km" on the round Lock Screen widget; bump on every change
 
 const fm = FileManager.iCloud();
 const dir = fm.documentsDirectory();
@@ -127,14 +127,12 @@ function background(pct, limit, isCharging) {
 // ---- ring for the round Lock Screen widget (background image, ring on the edge) ----
 function ringImage(pct) {
   // 100pt canvas, ring in the middle 76pt: iOS shows only the central ~78pt circle.
-  const K = 3, CANVAS = 100 * K, S = 76 * K, o = (CANVAS - S) / 2, c = CANVAS / 2, lw = 6 * K, R = S / 2 - lw / 2;
+  const K = 6, CANVAS = 100 * K, S = 76 * K, o = (CANVAS - S) / 2, c = CANVAS / 2, lw = 6 * K, R = S / 2 - lw / 2;
   const ctx = new DrawContext();
   ctx.size = new Size(CANVAS, CANVAS);
   ctx.opaque = false;
   ctx.respectScreenScale = false;
   const white = Color.white();
-  ctx.setFillColor(new Color("#ffffff", 0.18));
-  ctx.fillEllipse(new Rect(o, o, S, S));
   const arc = (from, to) => {
     const p = new Path(), n = Math.max(2, Math.ceil((to - from) * 360));
     for (let i = 0; i <= n; i++) {
