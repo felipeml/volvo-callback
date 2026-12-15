@@ -24,30 +24,60 @@ const locked = data.locked;
 const color = locked === true ? Color.green() : locked === false ? Color.red() : Color.gray();
 const symbolName = locked === true ? "lock.fill" : locked === false ? "lock.open.fill" : "questionmark.circle";
 
+const stateText = locked === true ? "Locked" : locked === false ? "Unlocked" : "Unknown";
+const battText = data.battery != null ? Math.round(data.battery) + "%" : "--%";
+const err = data.error || (data.errors && data.errors[0]);
+const fam = config.widgetFamily;
+
 const w = new ListWidget();
-w.backgroundColor = new Color("#1c1c1e");
-w.url = "scriptable:///run/VolvoToggle";
 w.refreshAfterDate = new Date(Date.now() + 15 * 60 * 1000);
 
-const icon = w.addImage(SFSymbol.named(symbolName).image);
-icon.tintColor = color;
-icon.imageSize = new Size(34, 34);
-w.addSpacer(6);
-
-const state = w.addText(locked === true ? "Locked" : locked === false ? "Unlocked" : "Unknown");
-state.font = Font.semiboldSystemFont(16);
-state.textColor = color;
-
-const batt = w.addText(data.battery != null ? Math.round(data.battery) + "%" : "--%");
-batt.font = Font.boldSystemFont(28);
-batt.textColor = Color.white();
-
-w.addSpacer();
-const err = data.error || (data.errors && data.errors[0]);
-const foot = w.addText(err ? err : "Updated " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
-foot.font = Font.systemFont(10);
-foot.textColor = Color.lightGray();
-foot.lineLimit = 2;
+if (fam === "accessoryCircular") {
+  // Lock Screen, round: lock icon over battery %
+  w.addAccessoryWidgetBackground = true;
+  const top = w.addStack(); top.addSpacer();
+  const icon = top.addImage(SFSymbol.named(symbolName).image);
+  icon.imageSize = new Size(16, 16);
+  top.addSpacer();
+  const bottom = w.addStack(); bottom.addSpacer();
+  const t = bottom.addText(battText);
+  t.font = Font.boldSystemFont(13);
+  t.minimumScaleFactor = 0.6;
+  bottom.addSpacer();
+} else if (fam === "accessoryRectangular") {
+  // Lock Screen, wide: icon + state, battery below
+  const row = w.addStack();
+  row.centerAlignContent();
+  const icon = row.addImage(SFSymbol.named(symbolName).image);
+  icon.imageSize = new Size(16, 16);
+  row.addSpacer(6);
+  const st = row.addText(stateText);
+  st.font = Font.semiboldSystemFont(15);
+  const b = w.addText("Battery " + battText);
+  b.font = Font.systemFont(13);
+  if (err) { const e = w.addText(err); e.font = Font.systemFont(10); e.lineLimit = 1; }
+} else if (fam === "accessoryInline") {
+  // Lock Screen, above the clock
+  w.addText((locked === true ? "Locked" : locked === false ? "Unlocked" : "Volvo ?") + " · " + battText);
+} else {
+  // Home Screen, small
+  w.backgroundColor = new Color("#1c1c1e");
+  const icon = w.addImage(SFSymbol.named(symbolName).image);
+  icon.tintColor = color;
+  icon.imageSize = new Size(34, 34);
+  w.addSpacer(6);
+  const state = w.addText(stateText);
+  state.font = Font.semiboldSystemFont(16);
+  state.textColor = color;
+  const batt = w.addText(battText);
+  batt.font = Font.boldSystemFont(28);
+  batt.textColor = Color.white();
+  w.addSpacer();
+  const foot = w.addText(err ? err : "Updated " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+  foot.font = Font.systemFont(10);
+  foot.textColor = Color.lightGray();
+  foot.lineLimit = 2;
+}
 
 if (config.runsInWidget) Script.setWidget(w);
 else await w.presentSmall();

@@ -8,6 +8,7 @@
 //   GET  /status  -> { locked, lockState, battery, ... }
 //   POST /lock    -> { command, status, message }
 //   POST /unlock  -> { command, status, message }
+//   POST /toggle  -> unlock if LOCKED, else lock
 //   POST /seed    body {"refresh_token": "..."}  (sent by VolvoLogin)
 
 const TOKEN_URL = "https://auth.volvocars.com/realms/volvocars/protocol/openid-connect/token";
@@ -26,6 +27,12 @@ export default {
           return json(await command(env, "lock"));
         case "POST /unlock":
           return json(await command(env, "unlock"));
+        case "POST /toggle": {
+          // Unlocks only if the car reports LOCKED; anything else (unlocked/unknown) locks.
+          const doors = await volvo(env, `${CV}${encodeURIComponent(env.VIN)}/doors`);
+          const locked = doors?.data?.centralLock?.value === "LOCKED";
+          return json(await command(env, locked ? "unlock" : "lock"));
+        }
         case "POST /seed": {
           const body = await req.json().catch(() => ({}));
           if (!body.refresh_token) return json({ error: "missing refresh_token" }, 400);
