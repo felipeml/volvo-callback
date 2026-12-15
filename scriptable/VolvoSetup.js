@@ -16,7 +16,7 @@ if (fm.fileExists(keyPath)) {
   fm.writeString(keyPath, key);
 }
 
-for (const name of ["VolvoLogin", "VolvoWidget", "VolvoToggle", "VolvoSetup"]) {
+for (const name of ["VolvoLogin", "VolvoWidget", "VolvoToggle", "VolvoDebug", "VolvoSetup"]) {
   // GitHub API instead of raw.githubusercontent.com, which can serve a copy up to 5 minutes old.
   const r = new Request("https://api.github.com/repos/felipeml/volvo-callback/contents/scriptable/" + name + ".js?ref=main");
   r.headers = { "Accept": "application/vnd.github.raw" };
