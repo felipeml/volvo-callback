@@ -3,7 +3,7 @@
 // Lock Screen: round, wide and inline layouts.
 // Needs in iCloud Drive/Scriptable: volvo_worker_url.txt, volvo_worker_key.txt
 
-const VERSION = 4; // shown after "km" on the round Lock Screen widget; bump on every change
+const VERSION = 5; // shown after "km" on the round Lock Screen widget; bump on every change
 
 const fm = FileManager.iCloud();
 const dir = fm.documentsDirectory();
@@ -124,105 +124,17 @@ function background(pct, limit, isCharging) {
   return ctx.getImage();
 }
 
-// ---- round Lock Screen gauge, drawn in white so iOS can tint it ----
-function roundGauge(pct, icon, km) {
-  // The image is 100pt but iOS only shows the middle ~78pt circle,
-  // so the gauge is drawn in a 76pt circle centred in it.
-  // Drawn at 3x pixels (K) by hand: respectScreenScale isn't honoured in widgets, which left it blurry.
-  const K = 3;
-  const CANVAS = 100 * K, S = 76 * K, o = (CANVAS - S) / 2, c = CANVAS / 2;
+// ---- ring for the round Lock Screen widget (background image, ring on the edge) ----
+function ringImage(pct) {
+  // 100pt canvas, ring in the middle 76pt: iOS shows only the central ~78pt circle.
+  const K = 3, CANVAS = 100 * K, S = 76 * K, o = (CANVAS - S) / 2, c = CANVAS / 2, lw = 6 * K, R = S / 2 - lw / 2;
   const ctx = new DrawContext();
   ctx.size = new Size(CANVAS, CANVAS);
   ctx.opaque = false;
   ctx.respectScreenScale = false;
   const white = Color.white();
-
-  // Own background disc (stands in for the system Lock Screen widget background).
   ctx.setFillColor(new Color("#ffffff", 0.18));
   ctx.fillEllipse(new Rect(o, o, S, S));
-
-  // Ring on the disc's edge: faint track, then the filled part clockwise from 12 o'clock.
-  const lw = 6 * K, R = S / 2 - lw / 2;
-  const arc = (from, to) => {
-    const p = new Path(), n = Math.max(2, Math.ceil((to - from) * 360));
-    for (let i = 0; i <= n; i++) {
-      const a = -Math.PI / 2 + 2 * Math.PI * (from + (to - from) * i / n);
-      const pt = new Point(c + R * Math.cos(a), c + R * Math.sin(a));
-      i ? p.addLine(pt) : p.move(pt);
-    }
-    return p;
-  };
-  ctx.setLineWidth(lw);
-  ctx.addPath(arc(0, 1));
-  ctx.setStrokeColor(new Color("#ffffff", 0.3));
-  ctx.strokePath();
-  const f = Math.max(0, Math.min(1, pct / 100));
-  if (f > 0) {
-    ctx.addPath(arc(0, f));
-    ctx.setStrokeColor(white);
-    ctx.strokePath();
-    // Round caps.
-    ctx.setFillColor(white);
-    for (const t of [0, f]) {
-      const a = -Math.PI / 2 + 2 * Math.PI * t;
-      ctx.fillEllipse(new Rect(c + R * Math.cos(a) - lw / 2, c + R * Math.sin(a) - lw / 2, lw, lw));
-    }
-  }
-
-  // Icon, centred above the range.
-  ctx.setFillColor(white);
-  ctx.setStrokeColor(white);
-  const ix = c, iy = o + 23 * K, s = 0.85 * K;
-  const k = 0.5523;
-  function shackle(x, y0, r, rightEnd) {
-    const p = new Path();
-    p.move(new Point(x - r, y0 + 4 * s));
-    p.addLine(new Point(x - r, y0));
-    p.addCurve(new Point(x, y0 - r), new Point(x - r, y0 - k * r), new Point(x - k * r, y0 - r));
-    p.addCurve(new Point(x + r, y0), new Point(x + k * r, y0 - r), new Point(x + r, y0 - k * r));
-    p.addLine(new Point(x + r, rightEnd));
-    ctx.addPath(p);
-    ctx.setLineWidth(2.2 * s);
-    ctx.strokePath();
-  }
-  if (icon === "car") {
-    const body = new Path();
-    body.addRoundedRect(new Rect(ix - 11 * s, iy + 1 * s, 22 * s, 7 * s), 2 * s, 2 * s);
-    ctx.addPath(body); ctx.fillPath();
-    const cab = new Path();
-    cab.addLines([new Point(ix - 8.5 * s, iy + 1.5 * s), new Point(ix - 6 * s, iy - 5 * s), new Point(ix + 6 * s, iy - 5 * s), new Point(ix + 8.5 * s, iy + 1.5 * s)]);
-    cab.closeSubpath();
-    ctx.addPath(cab); ctx.fillPath();
-    ctx.fillRect(new Rect(ix - 10 * s, iy + 7 * s, 4 * s, 3.5 * s));
-    ctx.fillRect(new Rect(ix + 6 * s, iy + 7 * s, 4 * s, 3.5 * s));
-  } else {
-    const body = new Path();
-    body.addRoundedRect(new Rect(ix - 7 * s, iy - 1 * s, 14 * s, 11 * s), 2 * s, 2 * s);
-    ctx.addPath(body); ctx.fillPath();
-    if (icon === "unlocked") shackle(ix + 9 * s, iy - 5 * s, 4.5 * s, iy - 5 * s);
-    else shackle(ix, iy - 5 * s, 4.5 * s, iy - 1 * s);
-  }
-
-  // Range.
-  ctx.setTextColor(white);
-  ctx.setTextAlignedCenter();
-  ctx.setFont(Font.boldSystemFont((km != null && km >= 1000 ? 15 : 18) * K));
-  ctx.drawTextInRect(km != null ? String(km) : "--", new Rect(o, o + 33 * K, S, 22 * K));
-  ctx.setFont(Font.semiboldSystemFont(9 * K));
-  ctx.drawTextInRect("km " + VERSION, new Rect(o, o + 53 * K, S, 12 * K));
-  return ctx.getImage();
-}
-
-// ---- ring for the round Lock Screen widget (background image, ring on the edge) ----
-function ringImage(pct) {
-  const K = 3, S = 76 * K, c = S / 2, lw = 6 * K, R = S / 2 - lw / 2;
-  const ctx = new DrawContext();
-  ctx.size = new Size(S, S);
-  ctx.opaque = false;
-  ctx.respectScreenScale = false;
-  const white = Color.white();
-  ctx.setFillColor(new Color("#ffffff", 0.18));
-  ctx.fillEllipse(new Rect(0, 0, S, S));
   const arc = (from, to) => {
     const p = new Path(), n = Math.max(2, Math.ceil((to - from) * 360));
     for (let i = 0; i <= n; i++) {
@@ -258,25 +170,30 @@ w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);
 function centeredRow(build) { const r = w.addStack(); r.addSpacer(); build(r); r.addSpacer(); }
 
 if (fam === "accessoryCircular") {
-  // Ring = battery %, drawn as the background image (fills the whole slot, no inset).
-  // Icon and range are native symbol/text on top, which iOS renders sharply;
-  // drawn-in text came out blurry on the Lock Screen.
-  w.backgroundImage = ringImage(battery ?? 0);
-  w.setPadding(0, 0, 0, 0);
-  w.addSpacer();
-  centeredRow(r => {
+  // Ring = battery %, as a stack's background image (iOS ignores the widget's own
+  // background on the Lock Screen, but not a stack's). Icon and range are native
+  // symbol/text inside the stack, which iOS renders sharply.
+  w.setPadding(-10, -10, -10, -10);
+  const box = w.addStack();
+  box.size = new Size(100, 100);
+  box.backgroundImage = ringImage(battery ?? 0);
+  box.layoutVertically();
+  box.centerAlignContent();
+  box.addSpacer();
+  const row = (build) => { const r = box.addStack(); r.addSpacer(); build(r); r.addSpacer(); };
+  row(r => {
     const i = r.addImage(SFSymbol.named(inUse ? "car.fill" : locked === false ? "lock.open.fill" : "lock.fill").image);
     i.imageSize = new Size(14, 14);
     i.tintColor = Color.white();
   });
-  centeredRow(r => {
+  row(r => {
     const t = r.addText(rangeKm != null ? String(rangeKm) : "--");
     t.font = Font.boldSystemFont(rangeKm != null && rangeKm >= 1000 ? 16 : 20);
     t.minimumScaleFactor = 0.7;
     t.lineLimit = 1;
   });
-  centeredRow(r => { const t = r.addText("km " + VERSION); t.font = Font.semiboldSystemFont(9); });
-  w.addSpacer();
+  row(r => { const t = r.addText("km " + VERSION); t.font = Font.semiboldSystemFont(9); });
+  box.addSpacer();
 } else if (fam === "accessoryRectangular") {
   const row = w.addStack();
   row.centerAlignContent();
