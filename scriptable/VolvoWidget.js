@@ -48,9 +48,11 @@ function subtitle() {
   }
   const ts = data.batteryUpdatedAt || data.lockUpdatedAt;
   if (ts) {
-    const f = new RelativeDateTimeFormatter();
-    f.useNamedDateTimeStyle();
-    return f.string(new Date(ts), new Date());
+    // Absolute time stays correct however long iOS waits to refresh the widget.
+    const d = new Date(ts);
+    const f = new DateFormatter();
+    f.dateFormat = d.toDateString() === new Date().toDateString() ? "HH:mm" : "EEE HH:mm";
+    return "Updated " + f.string(d);
   }
   return "";
 }
