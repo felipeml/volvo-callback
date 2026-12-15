@@ -131,8 +131,12 @@ function roundGauge(pct, icon, km) {
   ctx.respectScreenScale = true;
   const white = Color.white();
 
-  // Ring: faint track, then the filled part clockwise from 12 o'clock.
-  const R = 33.5, lw = 5.5;
+  // Own background disc (stands in for the system Lock Screen widget background).
+  ctx.setFillColor(new Color("#ffffff", 0.18));
+  ctx.fillEllipse(new Rect(0, 0, S, S));
+
+  // Ring on the disc's edge: faint track, then the filled part clockwise from 12 o'clock.
+  const lw = 6, R = S / 2 - lw / 2;
   const arc = (from, to) => {
     const p = new Path(), n = Math.max(2, Math.ceil((to - from) * 120));
     for (let i = 0; i <= n; i++) {
@@ -212,9 +216,9 @@ function centeredRow(build) { const r = w.addStack(); r.addSpacer(); build(r); r
 
 if (fam === "accessoryCircular") {
   // Ring = battery %, icon = lock state (car while in use), range in the middle.
-  w.addAccessoryWidgetBackground = true;
-  // iOS keeps ~6pt margins inside Lock Screen widgets; negative padding pushes the ring to the edge.
-  w.setPadding(-6, -6, -6, -6);
+  // No system background: iOS insets content from it, leaving a gap around the ring.
+  // The gauge draws its own background disc with the ring on its edge instead.
+  w.setPadding(0, 0, 0, 0);
   const img = w.addImage(roundGauge(battery ?? 0, inUse ? "car" : locked === false ? "unlocked" : "locked", rangeKm));
   img.centerAlignImage();
   img.applyFittingContentMode();
