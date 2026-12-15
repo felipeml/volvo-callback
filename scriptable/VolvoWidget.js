@@ -94,8 +94,12 @@ function background(pct, limit, isCharging) {
 
   // Green fill, fading from deep green on the left to brighter at the battery edge.
   if (fillX > 0) {
-    const from = isCharging ? "#24452f" : "#1f3a29";
-    const to = isCharging ? "#4f9a63" : "#3e6b4a";
+    // Green normally, yellow at 20% or less, red at 5% or less.
+    const palette = pct <= 5 ? ["#4a1c1c", "#8f3434", "#5a2121", "#b04545"]
+      : pct <= 20 ? ["#4a3f17", "#8f7a2a", "#5a4d1c", "#b39a35"]
+      : ["#1f3a29", "#3e6b4a", "#24452f", "#4f9a63"];
+    const from = isCharging ? palette[2] : palette[0];
+    const to = isCharging ? palette[3] : palette[1];
     const steps = Math.max(1, Math.ceil(fillX / 2));
     for (let i = 0; i < steps; i++) {
       const x = fillX * i / steps;
