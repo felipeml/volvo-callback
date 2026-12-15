@@ -26,8 +26,10 @@ const symbolName = locked === true ? "lock.fill" : locked === false ? "lock.open
 
 const stateText = locked === true ? "Locked" : locked === false ? "Unlocked" : "Unknown";
 const battText = data.battery != null ? Math.round(data.battery) + "%" : "--%";
+// Always show km; convert if Volvo reports miles.
+const isMiles = /^mi/i.test(data.rangeUnit || "");
 const rangeText = data.range != null
-  ? Math.round(data.range) + " " + (data.rangeUnit === "miles" || data.rangeUnit === "mi" ? "mi" : "km")
+  ? Math.round(isMiles ? data.range * 1.609344 : data.range) + " km"
   : null;
 const err = data.error || (data.errors && data.errors[0]);
 const fam = config.widgetFamily;
