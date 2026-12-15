@@ -36,17 +36,14 @@ const w = new ListWidget();
 w.refreshAfterDate = new Date(Date.now() + 15 * 60 * 1000);
 
 if (fam === "accessoryCircular") {
-  // Lock Screen, round: lock icon over battery %
+  // Lock Screen, round: lock icon, battery %, range
   w.addAccessoryWidgetBackground = true;
-  const top = w.addStack(); top.addSpacer();
-  const icon = top.addImage(SFSymbol.named(symbolName).image);
-  icon.imageSize = new Size(16, 16);
-  top.addSpacer();
-  const bottom = w.addStack(); bottom.addSpacer();
-  const t = bottom.addText(battText);
-  t.font = Font.boldSystemFont(13);
-  t.minimumScaleFactor = 0.6;
-  bottom.addSpacer();
+  const centered = (build) => { const r = w.addStack(); r.addSpacer(); build(r); r.addSpacer(); };
+  centered(r => { const i = r.addImage(SFSymbol.named(symbolName).image); i.imageSize = new Size(12, 12); });
+  centered(r => { const t = r.addText(battText); t.font = Font.boldSystemFont(13); t.minimumScaleFactor = 0.6; });
+  if (rangeText) {
+    centered(r => { const t = r.addText(rangeText.replace(" ", "")); t.font = Font.systemFont(10); t.minimumScaleFactor = 0.6; });
+  }
 } else if (fam === "accessoryRectangular") {
   // Lock Screen, wide: icon + state, battery below
   const row = w.addStack();
