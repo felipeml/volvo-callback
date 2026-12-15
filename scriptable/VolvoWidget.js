@@ -25,8 +25,9 @@ try {
 // ---- values ----
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const locked = data.locked;
-const lockSymbol = locked === true ? "lock.fill" : locked === false ? "lock.open.fill" : "lock.trianglebadge.exclamationmark";
-const stateText = locked === true ? "Locked" : locked === false ? "Unlocked" : "Lock unknown";
+const inUse = data.inUse === true;
+const lockSymbol = inUse ? "car.fill" : locked === true ? "lock.fill" : locked === false ? "lock.open.fill" : "lock.trianglebadge.exclamationmark";
+const stateText = inUse ? "In use" : locked === true ? "Locked" : locked === false ? "Unlocked" : "Lock unknown";
 const battery = data.battery != null ? clamp(data.battery, 0, 100) : null;
 const battText = battery != null ? Math.round(battery) + "%" : "--%";
 const isMiles = /^mi/i.test(data.rangeUnit || "");

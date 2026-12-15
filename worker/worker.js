@@ -8,7 +8,8 @@
 //   GET  /status  -> { locked, lockState, battery, ... }
 //   POST /lock    -> { command, status, message }
 //   POST /unlock  -> { command, status, message }
-//   POST /toggle  -> unlock if LOCKED, else lock
+//   POST /toggle  -> unlock if LOCKED, else lock; does nothing while the car is in use
+// Every response has a "text" field meant for notifications.
 //   POST /seed    body {"refresh_token": "..."}  (sent by VolvoLogin)
 
 const TOKEN_URL = "https://auth.volvocars.com/realms/volvocars/protocol/openid-connect/token";
@@ -29,8 +30,17 @@ export default {
           return json(await command(env, "unlock"));
         case "POST /toggle": {
           // Unlocks only if the car reports LOCKED; anything else (unlocked/unknown) locks.
-          const doors = await volvo(env, `${CV}${encodeURIComponent(env.VIN)}/doors`);
-          const locked = doors?.data?.centralLock?.value === "LOCKED";
+          const vin = encodeURIComponent(env.VIN);
+          await accessToken(env);
+          const [doors, engine] = await Promise.allSettled([
+            volvo(env, `${CV}${vin}/doors`),
+            volvo(env, `${CV}${vin}/engine-status`),
+          ]);
+          if (doors.status === "rejected") throw doors.reason;
+          if (engine.status === "fulfilled" && engine.value?.data?.engineStatus?.value === "RUNNING") {
+            return json({ command: null, status: "IN_USE", text: "Car is in use, nothing sent" });
+          }
+          const locked = doors.value?.data?.centralLock?.value === "LOCKED";
           return json(await command(env, locked ? "unlock" : "lock"));
         }
         case "POST /seed": {
@@ -44,7 +54,7 @@ export default {
           return json({ error: "not found" }, 404);
       }
     } catch (e) {
-      return json({ error: e.message }, e.status || 500);
+      return json({ error: e.message, text: "Error: " + e.message }, e.status || 500);
     }
   },
 
@@ -126,12 +136,21 @@ async function volvo(env, url, method = "GET", retried = false) {
 async function status(env) {
   const vin = encodeURIComponent(env.VIN);
   await accessToken(env); // refresh once up front so the parallel calls share a token
-  const [doors, energy] = await Promise.allSettled([
+  const [doors, energy, engine] = await Promise.allSettled([
     volvo(env, `${CV}${vin}/doors`),
     volvo(env, `${ENERGY}${vin}/state`),
+    volvo(env, `${CV}${vin}/engine-status`),
   ]);
 
-  const out = { locked: null, lockState: null, battery: null, range: null, rangeUnit: null, errors: [] };
+  const out = { locked: null, lockState: null, inUse: null, battery: null, range: null, rangeUnit: null, errors: [], warnings: [] };
+
+  // "In use" = car is switched on. Needs the conve:engine_status scope; failures don't block the rest.
+  if (engine.status === "fulfilled") {
+    out.engineStatus = engine.value?.data?.engineStatus?.value ?? null;
+    out.inUse = out.engineStatus === "RUNNING";
+  } else {
+    out.warnings.push("engine: " + engine.reason.message);
+  }
 
   if (doors.status === "fulfilled") {
     const lock = doors.value?.data?.centralLock;
@@ -170,5 +189,11 @@ async function status(env) {
 
 async function command(env, name) {
   const body = await volvo(env, `${CV}${encodeURIComponent(env.VIN)}/commands/${name}`, "POST");
-  return { command: name, status: body?.data?.invokeStatus ?? null, message: body?.data?.message ?? null };
+  const status = body?.data?.invokeStatus ?? null;
+  const message = body?.data?.message || "";
+  const verb = name === "lock" ? "Lock" : "Unlock";
+  const text = status === "COMPLETED" || status === "SUCCESS"
+    ? (name === "lock" ? "Locked" : "Unlocked")
+    : `${verb}: ${status || "no status"}${message ? " (" + message + ")" : ""}`;
+  return { command: name, status, message, text };
 }

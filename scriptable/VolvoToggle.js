@@ -14,13 +14,21 @@ async function call(method, path) {
   const r = new Request(base + path);
   r.method = method;
   r.headers = { "x-app-key": key };
-  const body = await r.loadJSON();
-  if (body.error) throw new Error(body.error);
-  return body;
+  return await r.loadJSON();
 }
 
 const s = await call("GET", "/status");
+if (s.error) throw new Error(s.error);
 let action = "lock";
+if (s.inUse === true) {
+  const a = new Alert();
+  a.title = "Car is in use";
+  a.message = "Not sending lock or unlock.";
+  a.addCancelAction("OK");
+  await a.presentAlert();
+  Script.complete();
+  return;
+}
 if (s.locked === true) {
   const a = new Alert();
   a.title = "Unlock car?";
@@ -34,6 +42,6 @@ if (s.locked === true) {
 const res = await call("POST", "/" + action);
 const n = new Notification();
 n.title = "Volvo " + action;
-n.body = res.status || "sent";
+n.body = res.text || res.error || "No response";
 await n.schedule();
 Script.complete();
