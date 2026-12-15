@@ -213,7 +213,8 @@ function centeredRow(build) { const r = w.addStack(); r.addSpacer(); build(r); r
 if (fam === "accessoryCircular") {
   // Ring = battery %, icon = lock state (car while in use), range in the middle.
   w.addAccessoryWidgetBackground = true;
-  w.setPadding(0, 0, 0, 0);
+  // iOS keeps ~6pt margins inside Lock Screen widgets; negative padding pushes the ring to the edge.
+  w.setPadding(-6, -6, -6, -6);
   const img = w.addImage(roundGauge(battery ?? 0, inUse ? "car" : locked === false ? "unlocked" : "locked", rangeKm));
   img.centerAlignImage();
   img.applyFittingContentMode();
