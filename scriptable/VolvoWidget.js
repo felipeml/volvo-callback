@@ -218,10 +218,11 @@ if (fam === "accessoryCircular") {
   // Ring = battery %, icon = lock state (car while in use), range in the middle.
   // No system background: iOS insets content from it, leaving a gap around the ring.
   // The gauge draws its own background disc with the ring on its edge instead.
-  w.setPadding(0, 0, 0, 0);
+  // iOS also insets content by ~10pt; negative padding plus a fixed size cancels that.
+  w.setPadding(-10, -10, -10, -10);
   const img = w.addImage(roundGauge(battery ?? 0, inUse ? "car" : locked === false ? "unlocked" : "locked", rangeKm));
+  img.imageSize = new Size(76, 76);
   img.centerAlignImage();
-  img.applyFittingContentMode();
 } else if (fam === "accessoryRectangular") {
   const row = w.addStack();
   row.centerAlignContent();
