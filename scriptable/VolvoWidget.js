@@ -3,7 +3,7 @@
 // Lock Screen: round, wide and inline layouts.
 // Needs in iCloud Drive/Scriptable: volvo_worker_url.txt, volvo_worker_key.txt
 
-const VERSION = 1; // shown after "km" on the round Lock Screen widget; bump on every change
+const VERSION = 2; // shown after "km" on the round Lock Screen widget; bump on every change
 
 const fm = FileManager.iCloud();
 const dir = fm.documentsDirectory();
@@ -126,16 +126,18 @@ function background(pct, limit, isCharging) {
 
 // ---- round Lock Screen gauge, drawn in white so iOS can tint it ----
 function roundGauge(pct, icon, km) {
-  const S = 76, c = S / 2;
+  // The image is 100pt but iOS only shows the middle ~78pt circle,
+  // so the gauge is drawn in a 76pt circle centred in it.
+  const CANVAS = 100, S = 76, o = (CANVAS - S) / 2, c = CANVAS / 2;
   const ctx = new DrawContext();
-  ctx.size = new Size(S, S);
+  ctx.size = new Size(CANVAS, CANVAS);
   ctx.opaque = false;
   ctx.respectScreenScale = true;
   const white = Color.white();
 
   // Own background disc (stands in for the system Lock Screen widget background).
   ctx.setFillColor(new Color("#ffffff", 0.18));
-  ctx.fillEllipse(new Rect(0, 0, S, S));
+  ctx.fillEllipse(new Rect(o, o, S, S));
 
   // Ring on the disc's edge: faint track, then the filled part clockwise from 12 o'clock.
   const lw = 6, R = S / 2 - lw / 2;
@@ -168,7 +170,7 @@ function roundGauge(pct, icon, km) {
   // Icon, centred above the range.
   ctx.setFillColor(white);
   ctx.setStrokeColor(white);
-  const ix = c, iy = 23, s = 0.85;
+  const ix = c, iy = o + 23, s = 0.85;
   const k = 0.5523;
   function shackle(x, y0, r, rightEnd) {
     const p = new Path();
@@ -203,9 +205,9 @@ function roundGauge(pct, icon, km) {
   ctx.setTextColor(white);
   ctx.setTextAlignedCenter();
   ctx.setFont(Font.boldSystemFont(km != null && km >= 1000 ? 15 : 18));
-  ctx.drawTextInRect(km != null ? String(km) : "--", new Rect(0, 33, S, 22));
+  ctx.drawTextInRect(km != null ? String(km) : "--", new Rect(o, o + 33, S, 22));
   ctx.setFont(Font.semiboldSystemFont(9));
-  ctx.drawTextInRect("km " + VERSION, new Rect(0, 53, S, 12));
+  ctx.drawTextInRect("km " + VERSION, new Rect(o, o + 53, S, 12));
   return ctx.getImage();
 }
 
