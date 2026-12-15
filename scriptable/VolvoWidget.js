@@ -3,7 +3,7 @@
 // Lock Screen: round, wide and inline layouts.
 // Needs in iCloud Drive/Scriptable: volvo_worker_url.txt, volvo_worker_key.txt
 
-const VERSION = 3; // shown after "km" on the round Lock Screen widget; bump on every change
+const VERSION = 4; // shown after "km" on the round Lock Screen widget; bump on every change
 
 const fm = FileManager.iCloud();
 const dir = fm.documentsDirectory();
@@ -213,6 +213,43 @@ function roundGauge(pct, icon, km) {
   return ctx.getImage();
 }
 
+// ---- ring for the round Lock Screen widget (background image, ring on the edge) ----
+function ringImage(pct) {
+  const K = 3, S = 76 * K, c = S / 2, lw = 6 * K, R = S / 2 - lw / 2;
+  const ctx = new DrawContext();
+  ctx.size = new Size(S, S);
+  ctx.opaque = false;
+  ctx.respectScreenScale = false;
+  const white = Color.white();
+  ctx.setFillColor(new Color("#ffffff", 0.18));
+  ctx.fillEllipse(new Rect(0, 0, S, S));
+  const arc = (from, to) => {
+    const p = new Path(), n = Math.max(2, Math.ceil((to - from) * 360));
+    for (let i = 0; i <= n; i++) {
+      const a = -Math.PI / 2 + 2 * Math.PI * (from + (to - from) * i / n);
+      const pt = new Point(c + R * Math.cos(a), c + R * Math.sin(a));
+      i ? p.addLine(pt) : p.move(pt);
+    }
+    return p;
+  };
+  ctx.setLineWidth(lw);
+  ctx.addPath(arc(0, 1));
+  ctx.setStrokeColor(new Color("#ffffff", 0.3));
+  ctx.strokePath();
+  const f = Math.max(0, Math.min(1, pct / 100));
+  if (f > 0) {
+    ctx.addPath(arc(0, f));
+    ctx.setStrokeColor(white);
+    ctx.strokePath();
+    ctx.setFillColor(white);
+    for (const t of [0, f]) {
+      const a = -Math.PI / 2 + 2 * Math.PI * t;
+      ctx.fillEllipse(new Rect(c + R * Math.cos(a) - lw / 2, c + R * Math.sin(a) - lw / 2, lw, lw));
+    }
+  }
+  return ctx.getImage();
+}
+
 // ---- layouts ----
 const fam = config.widgetFamily;
 const w = new ListWidget();
@@ -221,14 +258,25 @@ w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);
 function centeredRow(build) { const r = w.addStack(); r.addSpacer(); build(r); r.addSpacer(); }
 
 if (fam === "accessoryCircular") {
-  // Ring = battery %, icon = lock state (car while in use), range in the middle.
-  // No system background: iOS insets content from it, leaving a gap around the ring.
-  // The gauge draws its own background disc with the ring on its edge instead.
-  // iOS also insets content by ~10pt; negative padding plus a fixed size cancels that.
-  w.setPadding(-10, -10, -10, -10);
-  const img = w.addImage(roundGauge(battery ?? 0, inUse ? "car" : locked === false ? "unlocked" : "locked", rangeKm));
-  img.imageSize = new Size(100, 100);
-  img.centerAlignImage();
+  // Ring = battery %, drawn as the background image (fills the whole slot, no inset).
+  // Icon and range are native symbol/text on top, which iOS renders sharply;
+  // drawn-in text came out blurry on the Lock Screen.
+  w.backgroundImage = ringImage(battery ?? 0);
+  w.setPadding(0, 0, 0, 0);
+  w.addSpacer();
+  centeredRow(r => {
+    const i = r.addImage(SFSymbol.named(inUse ? "car.fill" : locked === false ? "lock.open.fill" : "lock.fill").image);
+    i.imageSize = new Size(14, 14);
+    i.tintColor = Color.white();
+  });
+  centeredRow(r => {
+    const t = r.addText(rangeKm != null ? String(rangeKm) : "--");
+    t.font = Font.boldSystemFont(rangeKm != null && rangeKm >= 1000 ? 16 : 20);
+    t.minimumScaleFactor = 0.7;
+    t.lineLimit = 1;
+  });
+  centeredRow(r => { const t = r.addText("km " + VERSION); t.font = Font.semiboldSystemFont(9); });
+  w.addSpacer();
 } else if (fam === "accessoryRectangular") {
   const row = w.addStack();
   row.centerAlignContent();
