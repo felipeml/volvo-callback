@@ -54,7 +54,6 @@ function subtitle() {
   const f = new DateFormatter();
   f.dateFormat = "HH:mm";
   return "Checked " + f.string(new Date());
-  return "";
 }
 
 // ---- background: battery fill, charge limit, hatched remainder ----
