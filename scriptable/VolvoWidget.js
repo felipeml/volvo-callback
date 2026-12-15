@@ -122,6 +122,87 @@ function background(pct, limit, isCharging) {
   return ctx.getImage();
 }
 
+// ---- round Lock Screen gauge, drawn in white so iOS can tint it ----
+function roundGauge(pct, icon, km) {
+  const S = 76, c = S / 2;
+  const ctx = new DrawContext();
+  ctx.size = new Size(S, S);
+  ctx.opaque = false;
+  ctx.respectScreenScale = true;
+  const white = Color.white();
+
+  // Ring: faint track, then the filled part clockwise from 12 o'clock.
+  const R = 33.5, lw = 5.5;
+  const arc = (from, to) => {
+    const p = new Path(), n = Math.max(2, Math.ceil((to - from) * 120));
+    for (let i = 0; i <= n; i++) {
+      const a = -Math.PI / 2 + 2 * Math.PI * (from + (to - from) * i / n);
+      const pt = new Point(c + R * Math.cos(a), c + R * Math.sin(a));
+      i ? p.addLine(pt) : p.move(pt);
+    }
+    return p;
+  };
+  ctx.setLineWidth(lw);
+  ctx.addPath(arc(0, 1));
+  ctx.setStrokeColor(new Color("#ffffff", 0.3));
+  ctx.strokePath();
+  const f = Math.max(0, Math.min(1, pct / 100));
+  if (f > 0) {
+    ctx.addPath(arc(0, f));
+    ctx.setStrokeColor(white);
+    ctx.strokePath();
+    // Round caps.
+    ctx.setFillColor(white);
+    for (const t of [0, f]) {
+      const a = -Math.PI / 2 + 2 * Math.PI * t;
+      ctx.fillEllipse(new Rect(c + R * Math.cos(a) - lw / 2, c + R * Math.sin(a) - lw / 2, lw, lw));
+    }
+  }
+
+  // Icon, centred above the range.
+  ctx.setFillColor(white);
+  ctx.setStrokeColor(white);
+  const ix = c, iy = 23, s = 0.85;
+  const k = 0.5523;
+  function shackle(x, y0, r, rightEnd) {
+    const p = new Path();
+    p.move(new Point(x - r, y0 + 4 * s));
+    p.addLine(new Point(x - r, y0));
+    p.addCurve(new Point(x, y0 - r), new Point(x - r, y0 - k * r), new Point(x - k * r, y0 - r));
+    p.addCurve(new Point(x + r, y0), new Point(x + k * r, y0 - r), new Point(x + r, y0 - k * r));
+    p.addLine(new Point(x + r, rightEnd));
+    ctx.addPath(p);
+    ctx.setLineWidth(2.2 * s);
+    ctx.strokePath();
+  }
+  if (icon === "car") {
+    const body = new Path();
+    body.addRoundedRect(new Rect(ix - 11 * s, iy + 1 * s, 22 * s, 7 * s), 2 * s, 2 * s);
+    ctx.addPath(body); ctx.fillPath();
+    const cab = new Path();
+    cab.addLines([new Point(ix - 8.5 * s, iy + 1.5 * s), new Point(ix - 6 * s, iy - 5 * s), new Point(ix + 6 * s, iy - 5 * s), new Point(ix + 8.5 * s, iy + 1.5 * s)]);
+    cab.closeSubpath();
+    ctx.addPath(cab); ctx.fillPath();
+    ctx.fillRect(new Rect(ix - 10 * s, iy + 7 * s, 4 * s, 3.5 * s));
+    ctx.fillRect(new Rect(ix + 6 * s, iy + 7 * s, 4 * s, 3.5 * s));
+  } else {
+    const body = new Path();
+    body.addRoundedRect(new Rect(ix - 7 * s, iy - 1 * s, 14 * s, 11 * s), 2 * s, 2 * s);
+    ctx.addPath(body); ctx.fillPath();
+    if (icon === "unlocked") shackle(ix + 9 * s, iy - 5 * s, 4.5 * s, iy - 5 * s);
+    else shackle(ix, iy - 5 * s, 4.5 * s, iy - 1 * s);
+  }
+
+  // Range.
+  ctx.setTextColor(white);
+  ctx.setTextAlignedCenter();
+  ctx.setFont(Font.boldSystemFont(km != null && km >= 1000 ? 15 : 18));
+  ctx.drawTextInRect(km != null ? String(km) : "--", new Rect(0, 33, S, 22));
+  ctx.setFont(Font.semiboldSystemFont(9));
+  ctx.drawTextInRect("km", new Rect(0, 53, S, 12));
+  return ctx.getImage();
+}
+
 // ---- layouts ----
 const fam = config.widgetFamily;
 const w = new ListWidget();
@@ -130,15 +211,12 @@ w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);
 function centeredRow(build) { const r = w.addStack(); r.addSpacer(); build(r); r.addSpacer(); }
 
 if (fam === "accessoryCircular") {
+  // Ring = battery %, icon = lock state (car while in use), range in the middle.
   w.addAccessoryWidgetBackground = true;
-  centeredRow(r => {
-    const i = r.addImage(SFSymbol.named(charging ? "bolt.fill" : lockSymbol).image);
-    i.imageSize = new Size(12, 12);
-  });
-  centeredRow(r => { const t = r.addText(battText); t.font = Font.boldSystemFont(13); t.minimumScaleFactor = 0.6; });
-  if (rangeKm != null) {
-    centeredRow(r => { const t = r.addText(rangeKm + "km"); t.font = Font.systemFont(10); t.minimumScaleFactor = 0.6; });
-  }
+  w.setPadding(0, 0, 0, 0);
+  const img = w.addImage(roundGauge(battery ?? 0, inUse ? "car" : locked === false ? "unlocked" : "locked", rangeKm));
+  img.centerAlignImage();
+  img.applyFittingContentMode();
 } else if (fam === "accessoryRectangular") {
   const row = w.addStack();
   row.centerAlignContent();
