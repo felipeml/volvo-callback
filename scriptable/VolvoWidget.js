@@ -3,6 +3,8 @@
 // Lock Screen: round, wide and inline layouts.
 // Needs in iCloud Drive/Scriptable: volvo_worker_url.txt, volvo_worker_key.txt
 
+const VERSION = 1; // shown after "km" on the round Lock Screen widget; bump on every change
+
 const fm = FileManager.iCloud();
 const dir = fm.documentsDirectory();
 async function readFile(name) {
@@ -203,7 +205,7 @@ function roundGauge(pct, icon, km) {
   ctx.setFont(Font.boldSystemFont(km != null && km >= 1000 ? 15 : 18));
   ctx.drawTextInRect(km != null ? String(km) : "--", new Rect(0, 33, S, 22));
   ctx.setFont(Font.semiboldSystemFont(9));
-  ctx.drawTextInRect("km", new Rect(0, 53, S, 12));
+  ctx.drawTextInRect("km " + VERSION, new Rect(0, 53, S, 12));
   return ctx.getImage();
 }
 
