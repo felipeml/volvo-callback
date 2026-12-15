@@ -147,6 +147,14 @@ async function status(env) {
     out.batteryUpdatedAt = energy.value?.batteryChargeLevel?.updatedAt ?? null;
     out.range = energy.value?.electricRange?.value ?? null;
     out.rangeUnit = energy.value?.electricRange?.unit ?? null;
+    const e = energy.value || {};
+    out.chargingStatus = e.chargingStatus?.value ?? null;          // e.g. CHARGING, IDLE, DONE
+    out.charging = out.chargingStatus === "CHARGING";
+    out.chargerConnected = e.chargerConnectionStatus?.value ? e.chargerConnectionStatus.value === "CONNECTED" : null;
+    out.chargeTarget = e.targetBatteryChargeLevel?.value ?? null;  // e.g. 90
+    out.minutesToTarget = e.estimatedChargingTimeToTargetBatteryChargeLevel?.value ?? null;
+    out.chargingPower = e.chargingPower?.value ?? null;
+    out.energyFields = Object.keys(e);                              // for debugging field names
   } else {
     // Fallback: older Connected Vehicle endpoint.
     try {
