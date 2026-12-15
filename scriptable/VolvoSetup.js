@@ -1,6 +1,6 @@
 // One-time setup: run once in Scriptable, then delete.
 // Writes the Worker URL and a new random APP_KEY to iCloud Drive/Scriptable,
-// installs VolvoLogin and VolvoWidget from GitHub, and copies the APP_KEY to the clipboard.
+// installs VolvoLogin, VolvoWidget and VolvoToggle from GitHub, and copies the APP_KEY to the clipboard.
 const fm = FileManager.iCloud();
 const dir = fm.documentsDirectory();
 
@@ -16,7 +16,7 @@ if (fm.fileExists(keyPath)) {
   fm.writeString(keyPath, key);
 }
 
-for (const name of ["VolvoLogin", "VolvoWidget"]) {
+for (const name of ["VolvoLogin", "VolvoWidget", "VolvoToggle"]) {
   const r = new Request("https://raw.githubusercontent.com/felipeml/volvo-callback/main/scriptable/" + name + ".js");
   const src = await r.loadString();
   if (r.response.statusCode !== 200) throw new Error("Download failed for " + name);

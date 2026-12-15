@@ -1,4 +1,4 @@
-// Small home screen widget: lock state + battery %. Tap runs the VolvoToggle shortcut.
+// Small home screen widget: lock state + battery %. Tap runs the VolvoToggle script.
 // Needs in iCloud Drive/Scriptable: volvo_worker_url.txt, volvo_worker_key.txt
 
 const fm = FileManager.iCloud();
@@ -26,7 +26,7 @@ const symbolName = locked === true ? "lock.fill" : locked === false ? "lock.open
 
 const w = new ListWidget();
 w.backgroundColor = new Color("#1c1c1e");
-w.url = "shortcuts://run-shortcut?name=VolvoToggle";
+w.url = "scriptable:///run/VolvoToggle";
 w.refreshAfterDate = new Date(Date.now() + 15 * 60 * 1000);
 
 const icon = w.addImage(SFSymbol.named(symbolName).image);
