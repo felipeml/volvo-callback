@@ -35,7 +35,7 @@ const err = data.error || (data.errors && data.errors[0]);
 const fam = config.widgetFamily;
 
 const w = new ListWidget();
-w.refreshAfterDate = new Date(Date.now() + 15 * 60 * 1000);
+w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);
 
 if (fam === "accessoryCircular") {
   // Lock Screen, round: lock icon, battery %, range

@@ -16,8 +16,10 @@ if (fm.fileExists(keyPath)) {
   fm.writeString(keyPath, key);
 }
 
-for (const name of ["VolvoLogin", "VolvoWidget", "VolvoToggle"]) {
-  const r = new Request("https://raw.githubusercontent.com/felipeml/volvo-callback/main/scriptable/" + name + ".js");
+for (const name of ["VolvoLogin", "VolvoWidget", "VolvoToggle", "VolvoSetup"]) {
+  // GitHub API instead of raw.githubusercontent.com, which can serve a copy up to 5 minutes old.
+  const r = new Request("https://api.github.com/repos/felipeml/volvo-callback/contents/scriptable/" + name + ".js?ref=main");
+  r.headers = { "Accept": "application/vnd.github.raw" };
   const src = await r.loadString();
   if (r.response.statusCode !== 200) throw new Error("Download failed for " + name);
   fm.writeString(fm.joinPath(dir, name + ".js"), src);
