@@ -221,7 +221,7 @@ if (fam === "accessoryCircular") {
   // iOS also insets content by ~10pt; negative padding plus a fixed size cancels that.
   w.setPadding(-10, -10, -10, -10);
   const img = w.addImage(roundGauge(battery ?? 0, inUse ? "car" : locked === false ? "unlocked" : "locked", rangeKm));
-  img.imageSize = new Size(76, 76);
+  img.imageSize = new Size(100, 100);
   img.centerAlignImage();
 } else if (fam === "accessoryRectangular") {
   const row = w.addStack();
