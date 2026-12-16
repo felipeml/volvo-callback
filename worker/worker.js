@@ -187,6 +187,11 @@ async function status(env) {
       out.errors.push("battery: " + energy.reason.message + " / " + e.message);
     }
   }
+  // One-line text for watch complications, e.g. "85% 285km".
+  out.summary = [
+    out.battery != null ? Math.round(out.battery) + "%" : null,
+    out.rangeKm != null ? out.rangeKm + "km" : null,
+  ].filter(Boolean).join(" ") || "--";
   return out;
 }
 
