@@ -187,11 +187,15 @@ async function status(env) {
       out.errors.push("battery: " + energy.reason.message + " / " + e.message);
     }
   }
-  // Text for watch complications: battery and range on two lines, e.g. "85%\n285km".
-  out.summary = [
-    out.battery != null ? Math.round(out.battery) + "%" : null,
-    out.rangeKm != null ? out.rangeKm + "km" : null,
-  ].filter(Boolean).join("\n") || "--";
+  // Text for watch complications: range on top, battery below, e.g. "298km\n 82%".
+  // The battery line is padded with figure spaces (digit-wide, U+2007) so it sits
+  // roughly centred under the range; widths are approximate SF Pro em values.
+  const top = out.rangeKm != null ? out.rangeKm + "km" : "--km";
+  const bottom = out.battery != null ? Math.round(out.battery) + "%" : "--%";
+  const em = { k: 0.55, m: 0.87, "%": 0.88, "-": 0.4 };
+  const width = (t) => [...t].reduce((w, ch) => w + (em[ch] ?? 0.6), 0);
+  const pad = Math.max(0, Math.round((width(top) - width(bottom)) / 2 / 0.6));
+  out.summary = top + "\n" + "\u2007".repeat(pad) + bottom;
   return out;
 }
 
