@@ -166,6 +166,9 @@ async function status(env) {
     out.batteryUpdatedAt = energy.value?.batteryChargeLevel?.updatedAt ?? null;
     out.range = energy.value?.electricRange?.value ?? null;
     out.rangeUnit = energy.value?.electricRange?.unit ?? null;
+    // Ready-made km value (Volvo reports miles for this car), rounded up like the widget.
+    out.rangeKm = out.range == null ? null
+      : Math.ceil(/^mi/i.test(out.rangeUnit || "") ? out.range * 1.609344 : out.range);
     const e = energy.value || {};
     out.chargingStatus = e.chargingStatus?.value ?? null;          // e.g. CHARGING, IDLE, DONE
     out.charging = out.chargingStatus === "CHARGING";
