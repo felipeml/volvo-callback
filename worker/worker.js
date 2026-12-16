@@ -187,11 +187,11 @@ async function status(env) {
       out.errors.push("battery: " + energy.reason.message + " / " + e.message);
     }
   }
-  // One-line text for watch complications, e.g. "85% 285km".
+  // Text for watch complications: battery and range on two lines, e.g. "85%\n285km".
   out.summary = [
     out.battery != null ? Math.round(out.battery) + "%" : null,
     out.rangeKm != null ? out.rangeKm + "km" : null,
-  ].filter(Boolean).join(" ") || "--";
+  ].filter(Boolean).join("\n") || "--";
   return out;
 }
 
