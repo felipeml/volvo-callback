@@ -1,8 +1,9 @@
 // Volvo token holder + command proxy (Cloudflare Worker, module syntax).
 //
-// Bindings:  KV namespace TOKENS
+// Bindings:  Durable Object TOKEN (class TokenStore) owns the tokens;
+//            KV namespace TOKENS is only read once, to move an old refresh token over.
 // Secrets:   CLIENT_ID, CLIENT_SECRET, VCC_API_KEY, VIN, APP_KEY
-// Cron:      e.g. "0 4 * * *" keeps the refresh token alive.
+// Cron:      "*/15 * * * *" keeps the Volvo session active.
 //
 // Every request needs header  x-app-key: <APP_KEY>
 //   GET  /status  -> { locked, lockState, battery, ... }
@@ -11,6 +12,8 @@
 //   POST /toggle  -> unlock if LOCKED, else lock; does nothing while the car is in use
 // Every response has a "text" field meant for notifications.
 //   POST /seed    body {"refresh_token": "..."}  (sent by VolvoLogin)
+
+import { DurableObject } from "cloudflare:workers";
 
 const TOKEN_URL = "https://auth.volvocars.com/realms/volvocars/protocol/openid-connect/token";
 const CV = "https://api.volvocars.com/connected-vehicle/v2/vehicles/";
@@ -46,20 +49,20 @@ export default {
         case "POST /seed": {
           const body = await req.json().catch(() => ({}));
           if (!body.refresh_token) return json({ error: "missing refresh_token" }, 400);
-          await env.TOKENS.put("refresh_token", body.refresh_token);
-          await env.TOKENS.delete("access_token");
-          return json({ ok: true });
+          return json(await tokenStore(env).seed(body.refresh_token));
         }
         default:
           return json({ error: "not found" }, 404);
       }
     } catch (e) {
-      return json({ error: e.message, text: "Error: " + e.message }, e.status || 500);
+      return json({ error: e.message, text: "Error: " + e.message, needsLogin: !!e.needsLogin }, e.status || 500);
     }
   },
 
+  // Uses the session every 15 minutes (refreshing when the access token is near expiry),
+  // so it never sits idle long enough for Volvo to end it.
   async scheduled(event, env) {
-    await refresh(env);
+    await tokenStore(env).token(null);
   },
 };
 
@@ -84,39 +87,111 @@ function fail(status, message) {
   return e;
 }
 
-async function accessToken(env) {
-  const cached = await env.TOKENS.get("access_token", "json");
-  if (cached && cached.exp > Date.now() + 60_000) return cached.token;
-  return refresh(env);
-}
-
-async function refresh(env) {
-  const rt = await env.TOKENS.get("refresh_token");
-  if (!rt) throw fail(401, "No refresh token. Run VolvoLogin.");
-  const res = await fetch(TOKEN_URL, {
-    method: "POST",
-    headers: {
-      Authorization: "Basic " + btoa(`${env.CLIENT_ID}:${env.CLIENT_SECRET}`),
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-    body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: rt }),
-  });
-  const t = await res.json().catch(() => ({}));
-  if (!res.ok || !t.access_token) {
-    const why = t.error_description || t.error || `HTTP ${res.status}`;
-    throw fail(401, `Token refresh failed: ${why}. Run VolvoLogin.`);
+// ---- tokens ----
+// One Durable Object owns the tokens. It handles requests one at a time and shares a
+// single in-flight refresh, so a refresh token is never used twice. Before this, parallel
+// requests (widgets, complication, shortcuts) could each refresh with the same token;
+// Volvo rotates refresh tokens, so the second use was rejected and the login was lost.
+export class TokenStore extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.inflight = null;
   }
-  if (t.refresh_token) await env.TOKENS.put("refresh_token", t.refresh_token);
-  await env.TOKENS.put(
-    "access_token",
-    JSON.stringify({ token: t.access_token, exp: Date.now() + (t.expires_in || 1800) * 1000 })
-  );
-  return t.access_token;
+
+  // A valid access token. `rejected` is a token the Volvo API just refused: get a new one.
+  async token(rejected) {
+    const a = await this.ctx.storage.get("access");
+    if (a && a.token !== rejected && a.exp > Date.now() + 60_000) return { token: a.token };
+    if (!this.inflight) this.inflight = this.refresh().finally(() => { this.inflight = null; });
+    return this.inflight;
+  }
+
+  async refresh() {
+    const st = this.ctx.storage;
+    let rt = await st.get("refresh");
+    if (!rt) {
+      rt = await this.env.TOKENS.get("refresh_token"); // one-time move from the old KV store
+      if (rt) await st.put("refresh", rt);
+    }
+    if (!rt) return { error: "No refresh token. Run VolvoLogin.", needsLogin: true };
+
+    let res, t;
+    try {
+      res = await fetch(TOKEN_URL, {
+        method: "POST",
+        headers: {
+          Authorization: "Basic " + btoa(`${this.env.CLIENT_ID}:${this.env.CLIENT_SECRET}`),
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: rt }),
+      });
+      t = await res.json().catch(() => ({}));
+    } catch (e) {
+      await st.put("lastError", { at: new Date().toISOString(), error: "network", description: e.message });
+      return { error: "Volvo login server unreachable: " + e.message };
+    }
+
+    if (!res.ok || !t.access_token) {
+      const needsLogin = t.error === "invalid_grant";
+      await st.put("lastError", {
+        at: new Date().toISOString(), status: res.status,
+        error: t.error ?? null, description: t.error_description ?? null,
+      });
+      const why = t.error_description || t.error || `HTTP ${res.status}`;
+      return { error: `Token refresh failed: ${why}` + (needsLogin ? ". Run VolvoLogin." : ""), needsLogin };
+    }
+
+    const now = Date.now();
+    await st.put({
+      refresh: t.refresh_token || rt,
+      access: { token: t.access_token, exp: now + (t.expires_in || 1800) * 1000 },
+      lastRefresh: {
+        at: new Date(now).toISOString(),
+        expiresIn: t.expires_in ?? null,
+        refreshExpiresIn: t.refresh_expires_in ?? null,
+        rotated: !!t.refresh_token && t.refresh_token !== rt,
+      },
+    });
+    await st.delete("lastError");
+    return { token: t.access_token };
+  }
+
+  async seed(refreshToken) {
+    await this.ctx.storage.put({ refresh: refreshToken, seededAt: new Date().toISOString() });
+    await this.ctx.storage.delete(["access", "lastError"]);
+    return { ok: true };
+  }
+
+  // For VolvoDebug: when the token was last refreshed and the last error, if any.
+  async info() {
+    const m = await this.ctx.storage.get(["lastRefresh", "lastError", "seededAt", "access"]);
+    const access = m.get("access");
+    return {
+      lastRefresh: m.get("lastRefresh") ?? null,
+      lastError: m.get("lastError") ?? null,
+      seededAt: m.get("seededAt") ?? null,
+      accessExpiresAt: access ? new Date(access.exp).toISOString() : null,
+    };
+  }
 }
 
-// Calls the Volvo API; on a 401 with a cached token, refreshes once and retries.
-async function volvo(env, url, method = "GET", retried = false) {
-  const token = retried ? await refresh(env) : await accessToken(env);
+function tokenStore(env) {
+  return env.TOKEN.get(env.TOKEN.idFromName("volvo"));
+}
+
+async function accessToken(env, rejected = null) {
+  const r = await tokenStore(env).token(rejected);
+  if (r.error) {
+    const e = fail(r.needsLogin ? 401 : 502, r.error);
+    e.needsLogin = !!r.needsLogin;
+    throw e;
+  }
+  return r.token;
+}
+
+// Calls the Volvo API; if it refuses the token, gets a new one and retries once.
+async function volvo(env, url, method = "GET", rejected = null) {
+  const token = await accessToken(env, rejected);
   const headers = { Authorization: `Bearer ${token}`, "vcc-api-key": env.VCC_API_KEY, Accept: "application/json" };
   const init = { method, headers };
   if (method === "POST") {
@@ -124,7 +199,7 @@ async function volvo(env, url, method = "GET", retried = false) {
     init.body = "{}";
   }
   const res = await fetch(url, init);
-  if (res.status === 401 && !retried) return volvo(env, url, method, true);
+  if (res.status === 401 && !rejected) return volvo(env, url, method, token);
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     const msg = body?.error?.message || body?.message || JSON.stringify(body).slice(0, 200);
@@ -143,6 +218,10 @@ async function status(env) {
   ]);
 
   const out = { locked: null, lockState: null, inUse: null, battery: null, range: null, rangeUnit: null, errors: [], warnings: [] };
+  out.token = await tokenStore(env).info();
+
+  // Tells the widget to start VolvoLogin when the Volvo login itself is gone.
+  out.needsLogin = [doors, energy, engine].some(r => r.status === "rejected" && r.reason.needsLogin);
 
   // "In use" = car is switched on. Needs the conve:engine_status scope; failures don't block the rest.
   if (engine.status === "fulfilled") {

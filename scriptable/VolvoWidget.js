@@ -38,6 +38,7 @@ const charging = data.charging === true;
 const err = data.error || (data.errors && data.errors[0]);
 
 function subtitle() {
+  if (data.needsLogin) return "Volvo login expired · tap to log in";
   if (err) return err;
   if (charging) {
     const m = data.minutesToTarget;
@@ -246,5 +247,6 @@ if (fam === "accessoryCircular") {
 }
 
 if (config.runsInWidget) Script.setWidget(w);
+else if (data.needsLogin) Safari.open("scriptable:///run/VolvoLogin"); // tapped while logged out: log in straight away
 else await w.presentSmall();
 Script.complete();
