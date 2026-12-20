@@ -17,5 +17,6 @@ const lines = [
   "",
   JSON.stringify(data, null, 2),
 ];
+Pasteboard.copy(lines.join("\n")); // also on the clipboard, ready to paste
 await QuickLook.present(lines.join("\n"), true);
 Script.complete();

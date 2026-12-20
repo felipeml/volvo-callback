@@ -242,7 +242,17 @@ async function volvo(env, url, method = "GET", rejected = null) {
 
 async function status(env) {
   const vin = encodeURIComponent(env.VIN);
-  await accessToken(env); // refresh once up front so the parallel calls share a token
+  // Refresh once up front so the parallel calls share a token. If the login is gone,
+  // still answer with the token history so VolvoDebug can show why.
+  try {
+    await accessToken(env);
+  } catch (e) {
+    return {
+      needsLogin: !!e.needsLogin, error: e.message, errors: [e.message], warnings: [],
+      locked: null, inUse: null, battery: null, rangeKm: null, summary: "--km\n--%",
+      token: await tokenStore(env).info(),
+    };
+  }
   const [doors, energy, engine] = await Promise.allSettled([
     volvo(env, `${CV}${vin}/doors`),
     volvo(env, `${ENERGY}${vin}/state`),

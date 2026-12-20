@@ -247,6 +247,14 @@ if (fam === "accessoryCircular") {
 }
 
 if (config.runsInWidget) Script.setWidget(w);
-else if (data.needsLogin) Safari.open("scriptable:///run/VolvoLogin"); // tapped while logged out: log in straight away
+else if (data.needsLogin) {
+  // Tapped while logged out: copy the debug info (why the login ended) instead of logging in.
+  Pasteboard.copy("Fetched " + new Date().toLocaleString() + "\n" + JSON.stringify(data, null, 2));
+  const a = new Alert();
+  a.title = "Volvo login expired";
+  a.message = "Debug info copied to the clipboard. Send it to Claude, then run VolvoLogin.";
+  a.addAction("OK");
+  await a.present();
+}
 else await w.presentSmall();
 Script.complete();
