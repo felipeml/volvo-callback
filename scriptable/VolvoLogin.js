@@ -4,7 +4,7 @@
 
 const REDIRECT = "https://felipeml.github.io/volvo-callback/";
 const AUTH = "https://auth.volvocars.com/realms/volvocars/protocol/openid-connect";
-const SCOPE = "openid conve:lock conve:unlock conve:lock_status conve:doors_status conve:engine_status energy:state:read";
+const SCOPE = "openid offline_access conve:lock conve:unlock conve:lock_status conve:doors_status conve:engine_status energy:state:read";
 
 const fm = FileManager.iCloud();
 const dir = fm.documentsDirectory();
@@ -101,7 +101,8 @@ if (q.error) {
   const seed = new Request(base + "/seed");
   seed.method = "POST";
   seed.headers = { "x-app-key": await readFile("volvo_worker_key.txt"), "Content-Type": "application/json" };
-  seed.body = JSON.stringify({ refresh_token: res.refresh_token });
+  // refresh_expires_in and scope are only logged by the Worker, to see what kind of token Volvo gave.
+  seed.body = JSON.stringify({ refresh_token: res.refresh_token, refresh_expires_in: res.refresh_expires_in, scope: res.scope });
   const s = await seed.loadJSON();
   if (!s.ok) throw new Error("Worker said: " + (s.error || "seed failed"));
 

@@ -49,7 +49,9 @@ export default {
         case "POST /seed": {
           const body = await req.json().catch(() => ({}));
           if (!body.refresh_token) return json({ error: "missing refresh_token" }, 400);
-          return json(await tokenStore(env).seed(body.refresh_token));
+          return json(await tokenStore(env).seed(body.refresh_token, {
+            refreshExpiresIn: body.refresh_expires_in ?? null, scope: body.scope ?? null,
+          }));
         }
         default:
           return json({ error: "not found" }, 404);
@@ -62,7 +64,7 @@ export default {
   // Uses the session every 15 minutes (refreshing when the access token is near expiry),
   // so it never sits idle long enough for Volvo to end it.
   async scheduled(event, env) {
-    await tokenStore(env).token(null);
+    await tokenStore(env).token(null, "cron");
   },
 };
 
@@ -99,14 +101,23 @@ export class TokenStore extends DurableObject {
   }
 
   // A valid access token. `rejected` is a token the Volvo API just refused: get a new one.
-  async token(rejected) {
+  // `by` says who asked ("cron" or "request"), for the history log.
+  async token(rejected, by = "request") {
     const a = await this.ctx.storage.get("access");
     if (a && a.token !== rejected && a.exp > Date.now() + 60_000) return { token: a.token };
-    if (!this.inflight) this.inflight = this.refresh().finally(() => { this.inflight = null; });
+    if (!this.inflight) this.inflight = this.refresh(by).finally(() => { this.inflight = null; });
     return this.inflight;
   }
 
-  async refresh() {
+  // Keeps the last 60 token events (refreshes, failures, logins) for VolvoDebug.
+  async log(entry) {
+    const h = (await this.ctx.storage.get("history")) || [];
+    h.push({ at: new Date().toISOString(), ...entry });
+    while (h.length > 60) h.shift();
+    await this.ctx.storage.put("history", h);
+  }
+
+  async refresh(by = "request") {
     const st = this.ctx.storage;
     let rt = await st.get("refresh");
     if (!rt) {
@@ -128,6 +139,7 @@ export class TokenStore extends DurableObject {
       t = await res.json().catch(() => ({}));
     } catch (e) {
       await st.put("lastError", { at: new Date().toISOString(), error: "network", description: e.message });
+      await this.log({ ok: false, by, error: "network", description: e.message });
       return { error: "Volvo login server unreachable: " + e.message };
     }
 
@@ -137,6 +149,7 @@ export class TokenStore extends DurableObject {
         at: new Date().toISOString(), status: res.status,
         error: t.error ?? null, description: t.error_description ?? null,
       });
+      await this.log({ ok: false, by, status: res.status, error: t.error ?? null, description: t.error_description ?? null });
       const why = t.error_description || t.error || `HTTP ${res.status}`;
       return { error: `Token refresh failed: ${why}` + (needsLogin ? ". Run VolvoLogin." : ""), needsLogin };
     }
@@ -148,31 +161,50 @@ export class TokenStore extends DurableObject {
       lastRefresh: {
         at: new Date(now).toISOString(),
         expiresIn: t.expires_in ?? null,
-        refreshExpiresIn: t.refresh_expires_in ?? null,
+        refreshExpiresIn: t.refresh_expires_in ?? null, // 0 usually means an offline token with no idle limit
         rotated: !!t.refresh_token && t.refresh_token !== rt,
+        scope: t.scope ?? null,
       },
     });
-    await st.delete("lastError");
+    await this.log({ ok: true, by, refreshExpiresIn: t.refresh_expires_in ?? null, offline: /offline_access/.test(t.scope || "") });
     return { token: t.access_token };
   }
 
-  async seed(refreshToken) {
+  // New login from VolvoLogin. lastError is kept (it explains why the old login ended).
+  async seed(refreshToken, info = {}) {
     await this.ctx.storage.put({ refresh: refreshToken, seededAt: new Date().toISOString() });
-    await this.ctx.storage.delete(["access", "lastError"]);
+    await this.ctx.storage.delete("access");
+    await this.log({ event: "login", ...info });
     return { ok: true };
   }
 
   // For VolvoDebug: when the token was last refreshed and the last error, if any.
   async info() {
-    const m = await this.ctx.storage.get(["lastRefresh", "lastError", "seededAt", "access"]);
+    const m = await this.ctx.storage.get(["lastRefresh", "lastError", "seededAt", "access", "history"]);
     const access = m.get("access");
+    const history = m.get("history") || [];
     return {
       lastRefresh: m.get("lastRefresh") ?? null,
       lastError: m.get("lastError") ?? null,
       seededAt: m.get("seededAt") ?? null,
       accessExpiresAt: access ? new Date(access.exp).toISOString() : null,
+      // Newest first; successes in a row are shown once with a count, to keep it short.
+      history: compactHistory(history).slice(0, 15),
     };
   }
+}
+
+function compactHistory(h) {
+  const out = [];
+  for (const e of [...h].reverse()) {
+    const last = out[out.length - 1];
+    if (last && e.ok && last.ok && last.by === e.by && last.offline === e.offline) {
+      last.count = (last.count || 1) + 1;
+      last.oldest = e.at;
+      last.minRefreshExpiresIn = Math.min(last.minRefreshExpiresIn ?? last.refreshExpiresIn, e.refreshExpiresIn ?? Infinity);
+    } else out.push({ ...e });
+  }
+  return out;
 }
 
 function tokenStore(env) {
