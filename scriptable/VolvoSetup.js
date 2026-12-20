@@ -16,9 +16,18 @@ if (fm.fileExists(keyPath)) {
   fm.writeString(keyPath, key);
 }
 
+// Ask GitHub for the latest commit once (1 API call, well under its hourly limit), then
+// download files from that exact commit: those links are never served from an old cache.
+let ref = "main";
+try {
+  const c = new Request("https://api.github.com/repos/felipeml/volvo-callback/commits/main");
+  c.headers = { "Accept": "application/vnd.github.sha" };
+  const sha = (await c.loadString()).trim();
+  if (c.response.statusCode === 200 && /^[0-9a-f]{40}$/.test(sha)) ref = sha;
+} catch (e) {}
+
 for (const name of ["VolvoLogin", "VolvoWidget", "VolvoToggle", "VolvoDebug", "VolvoSetup"]) {
-  // Plain file link (no hourly API limit); the changing ?t= stops a cached older copy.
-  const r = new Request("https://raw.githubusercontent.com/felipeml/volvo-callback/main/scriptable/" + name + ".js?t=" + Date.now());
+  const r = new Request("https://raw.githubusercontent.com/felipeml/volvo-callback/" + ref + "/scriptable/" + name + ".js");
   const src = await r.loadString();
   if (r.response.statusCode !== 200) throw new Error("Download failed for " + name + " (HTTP " + r.response.statusCode + ")");
   fm.writeString(fm.joinPath(dir, name + ".js"), src);
@@ -27,6 +36,6 @@ for (const name of ["VolvoLogin", "VolvoWidget", "VolvoToggle", "VolvoDebug", "V
 Pasteboard.copy(key);
 const a = new Alert();
 a.title = "Volvo setup done";
-a.message = "APP_KEY copied to clipboard. Paste it as the APP_KEY secret in Cloudflare.";
+a.message = "Installed version " + ref.slice(0, 7) + ". APP_KEY copied to clipboard.";
 await a.present();
 Script.complete();
