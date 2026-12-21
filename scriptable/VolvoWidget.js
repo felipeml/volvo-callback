@@ -252,7 +252,7 @@ else if (data.needsLogin) {
   Pasteboard.copy("Fetched " + new Date().toLocaleString() + "\n" + JSON.stringify(data, null, 2));
   const a = new Alert();
   a.title = "Volvo login expired";
-  a.message = "Debug info copied to the clipboard. Send it to Claude, then run VolvoLogin.";
+  a.message = "Debug info copied to the clipboard. Run VolvoLogin and tick \"Remember me\" on the Volvo sign-in page.";
   a.addAction("OK");
   await a.present();
 }

@@ -77,7 +77,8 @@ if (q.error) {
     + "&redirect_uri=" + encodeURIComponent(REDIRECT)
     + "&scope=" + encodeURIComponent(SCOPE)
     + "&state=" + state
-    + "&code_challenge=" + b64url(sha256(verifier)) + "&code_challenge_method=S256";
+    + "&code_challenge=" + b64url(sha256(verifier)) + "&code_challenge_method=S256"
+    + "&prompt=login"; // always show the sign-in page, so "Remember me" can be ticked
   Safari.open(url);
 } else {
   if (!Keychain.contains("volvo_pkce_verifier")) throw new Error("No saved verifier. Run VolvoLogin again.");
@@ -107,8 +108,15 @@ if (q.error) {
   if (!s.ok) throw new Error("Worker said: " + (s.error || "seed failed"));
 
   const n = new Notification();
-  n.title = "Volvo login done";
-  n.body = "Token sent to the Worker.";
+  // With "Remember me" ticked Volvo gives a long-lived session (90-day window); without it, about an hour.
+  const days = Math.round((res.refresh_expires_in || 0) / 86400);
+  if (days >= 1) {
+    n.title = "Volvo login done";
+    n.body = "Remember me is on: stays logged in (" + days + "-day window, kept alive by the Worker).";
+  } else {
+    n.title = "Volvo login will expire soon";
+    n.body = "\"Remember me\" wasn't ticked. Run VolvoLogin again and tick it on the Volvo sign-in page.";
+  }
   await n.schedule();
 }
 Script.complete();
