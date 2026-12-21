@@ -22,7 +22,7 @@ const TOKEN_URL = "https://auth.volvocars.com/realms/volvocars/protocol/openid-c
 const REDIRECT = "https://felipeml.github.io/volvo-callback/"; // must match the Volvo app's redirect URI
 const SCOPE = "openid conve:lock conve:unlock conve:lock_status conve:doors_status conve:engine_status energy:state:read";
 // Volvo ends a session 12 hours after sign-in, whatever the refreshes. Sign in again a bit before.
-const RENEW_AFTER_MS = 11 * 3600_000;
+const RENEW_AFTER_MS = 10 * 3600_000; // leaves 8 tries (one per cron run) before the 12 hours are up
 const CV = "https://api.volvocars.com/connected-vehicle/v2/vehicles/";
 const ENERGY = "https://api.volvocars.com/energy/v2/vehicles/";
 
@@ -142,22 +142,28 @@ export class TokenStore extends DurableObject {
     return this.token(null, "cron");
   }
 
-  // Signs in with VOLVO_EMAIL / VOLVO_PASSWORD. After a failure it waits (1h, 2h, 4h ... 12h)
-  // before trying again, so a wrong password can't lock the Volvo account.
+  // Signs in with VOLVO_EMAIL / VOLVO_PASSWORD. If the password was refused it waits
+  // (1h, 2h, 4h ... 12h) before trying again, so a wrong password can't lock the Volvo account.
+  // If it failed before the password was sent (e.g. Volvo's bot check said no), it tries
+  // again at the next cron run.
   async signIn(by) {
     const st = this.ctx.storage;
     if (!this.env.VOLVO_EMAIL || !this.env.VOLVO_PASSWORD) return { error: "no VOLVO_EMAIL / VOLVO_PASSWORD secrets", needsLogin: true };
     const backoff = await st.get("signInBackoff");
-    if (backoff && backoff.until > Date.now()) {
-      return { error: `paused until ${new Date(backoff.until).toISOString()} after: ${backoff.error}`, needsLogin: true };
+    // A failure before the password was sent only waits until the next cron run.
+    const wait = backoff && (backoff.trail?.some((s) => s.label === "credentials")
+      ? backoff.until : Math.min(backoff.until, Date.parse(backoff.at) + 14 * 60_000));
+    if (wait > Date.now()) {
+      return { error: `paused until ${new Date(wait).toISOString()} after: ${backoff.error}`, needsLogin: true };
     }
     let t;
     const trail = [];
     try {
       t = await volvoSignIn(this.env, trail);
     } catch (e) {
-      const failures = (backoff?.failures || 0) + 1;
-      const until = Date.now() + Math.min(2 ** (failures - 1), 12) * 3600_000;
+      const sent = trail.some((s) => s.label === "credentials");
+      const failures = sent ? (backoff?.failures || 0) + 1 : backoff?.failures || 0;
+      const until = Date.now() + (sent ? Math.min(2 ** (failures - 1), 12) * 3600_000 : 14 * 60_000);
       await st.put("signInBackoff", { until, failures, error: e.message, at: new Date().toISOString(), trail });
       await this.log({ event: "sign-in", ok: false, by, error: e.message });
       await this.report({ ok: false, by, error: e.message, retryAfter: new Date(until).toISOString(), trail });
@@ -476,28 +482,46 @@ class Browser {
   constructor(trail) {
     this.jar = new Map();
     this.trail = trail;
+    this.page = null; // address of the page on screen, sent as Referer like Safari does
   }
 
   post(url, fields, label) {
     if (!url) throw new Error(`no form address for ${label}`);
-    return this.go(url, { method: "POST", body: new URLSearchParams(fields), headers: { "Content-Type": "application/x-www-form-urlencoded" } }, label);
+    return this.go(url, {
+      method: "POST",
+      body: new URLSearchParams(fields),
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: new URL(this.page).origin, "Cache-Control": "max-age=0" },
+    }, label);
   }
 
   async go(url, init = {}, label = "") {
+    // Sec-Fetch-Site for the whole navigation: the least related hop wins, as in browsers.
+    const rank = ["same-origin", "same-site", "cross-site"];
+    let site = this.page ? "same-origin" : "none";
     for (let hop = 0; hop < 15; hop++) {
       if (url.startsWith(REDIRECT)) {
         this.trail.push({ label, url: shape(url), done: true });
         return { done: true, url };
       }
       const host = new URL(url).host;
+      if (this.page) {
+        const from = new URL(this.page);
+        const s = from.host === host ? "same-origin" : siteOf(from.host) === siteOf(host) ? "same-site" : "cross-site";
+        if (site === "none" || rank.indexOf(s) > rank.indexOf(site)) site = s;
+      }
       const cookie = [...this.jar].filter(([k]) => k.startsWith(host + "|")).map(([k, v]) => `${k.slice(host.length + 1)}=${v}`).join("; ");
       const res = await fetch(url, {
         ...init,
         redirect: "manual",
         headers: {
-          "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
-          Accept: "text/html,application/xhtml+xml",
+          "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
+          Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
           "Accept-Language": "en-US,en;q=0.9",
+          "Sec-Fetch-Dest": "document",
+          "Sec-Fetch-Mode": "navigate",
+          "Sec-Fetch-Site": site,
+          ...(this.page ? { Referer: this.page } : {}),
+          Priority: "u=0, i",
           ...(init.headers || {}),
           ...(cookie ? { Cookie: cookie } : {}),
         },
@@ -520,6 +544,7 @@ class Browser {
         continue;
       }
       const html = await res.text();
+      this.page = url;
       const kc = kcContext(html);
       step.page = kc.pageId || kc.title || null;
       if (kc.message) step.message = kc.message;
@@ -528,6 +553,11 @@ class Browser {
     }
     throw new Error("too many redirects");
   }
+}
+
+// "auth.us.volvocars.com" -> "volvocars.com"
+function siteOf(host) {
+  return host.split(".").slice(-2).join(".");
 }
 
 // Address without query values, for the trail.
