@@ -1,7 +1,7 @@
 // Name this script exactly "VolvoAutoLogin" in Scriptable.
 // Renews the Volvo login without showing anything, using the "Remember me" sign-in kept by
 // Scriptable's own web view (it does not share Safari's).
-// Shortcut parameter:
+// Shortcut parameter (or "Input Type: Text" in newer Scriptable versions):
 //   "login"  shows Volvo's sign-in page. Do this once, and tick "Remember me".
 //   "auto"   for automations: shows nothing and never notifies, whatever happens. If Volvo wants
 //            the password again, the widget says the login expired.
@@ -13,7 +13,8 @@ const SCOPE = "openid conve:lock conve:unlock conve:lock_status conve:doors_stat
 const RENEW_AFTER_HOURS = 5; // Volvo ends a login after 12 hours
 const TIMEOUT_MS = 25000;
 
-const param = String(args.shortcutParameter || "").trim().toLowerCase();
+// Depending on the Scriptable version, the action's text arrives in one or the other.
+const param = String(args.shortcutParameter || (args.plainTexts || [])[0] || "").trim().toLowerCase();
 const visible = param === "login" || (param !== "auto" && config.runsInApp);
 
 const fm = FileManager.iCloud();
