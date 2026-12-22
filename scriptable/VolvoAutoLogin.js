@@ -3,8 +3,10 @@
 // Scriptable's own web view (it does not share Safari's).
 // Shortcut parameter (or "Input Type: Text" in newer Scriptable versions):
 //   "login"  shows Volvo's sign-in page. Do this once, and tick "Remember me".
+//            Needs "Open When Run" on; the other modes don't.
 //   "auto"   for automations: shows nothing and never notifies, whatever happens. If Volvo wants
 //            the password again, the widget says the login expired.
+//   "test"   like "auto", but signs in even if the last login is recent.
 // Without a parameter: "login" when run in the app, "auto" otherwise.
 
 const REDIRECT = "https://felipeml.github.io/volvo-callback/";
@@ -15,7 +17,7 @@ const TIMEOUT_MS = 25000;
 
 // Depending on the Scriptable version, the action's text arrives in one or the other.
 const param = String(args.shortcutParameter || (args.plainTexts || [])[0] || "").trim().toLowerCase();
-const visible = param === "login" || (param !== "auto" && config.runsInApp);
+const visible = param === "login" || (param !== "auto" && param !== "test" && config.runsInApp);
 
 const fm = FileManager.iCloud();
 const dir = fm.documentsDirectory();
@@ -171,7 +173,7 @@ try {
   CLIENT_SECRET = await readFile("volvo_client_secret.txt");
   WORKER = (await readFile("volvo_worker_url.txt")).replace(/\/+$/, "");
   APP_KEY = await readFile("volvo_worker_key.txt");
-  const age = visible ? Infinity : await loginAge();
+  const age = visible || param === "test" ? Infinity : await loginAge();
   result = age < RENEW_AFTER_HOURS ? "Login is recent, nothing to do." : await signIn();
 } catch (e) {
   if (visible) throw e;
