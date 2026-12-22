@@ -26,7 +26,7 @@ try {
   if (c.response.statusCode === 200 && /^[0-9a-f]{40}$/.test(sha)) ref = sha;
 } catch (e) {}
 
-for (const name of ["VolvoLogin", "VolvoWidget", "VolvoToggle", "VolvoDebug", "VolvoSetup"]) {
+for (const name of ["VolvoLogin", "VolvoAutoLogin", "VolvoWidget", "VolvoToggle", "VolvoDebug", "VolvoSetup"]) {
   const r = new Request("https://raw.githubusercontent.com/felipeml/volvo-callback/" + ref + "/scriptable/" + name + ".js");
   const src = await r.loadString();
   if (r.response.statusCode !== 200) throw new Error("Download failed for " + name + " (HTTP " + r.response.statusCode + ")");
